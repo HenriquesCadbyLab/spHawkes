@@ -12,3 +12,7 @@ spHawkes fits semi-parametric spatio-temporal Hawkes (self-exciting) point proce
 -   three example datasets, each with its study region: `sim_events` (simulated), `crimes` (simulated from a model fitted to open homicide data from Guayaquil, Ecuador) and `milwaukee` (drug-related deaths in Milwaukee County, Wisconsin), used in four vignettes.
 
 spHawkes began as a port of the R code that accompanies D'Angelo et al. (2024). It has since been substantially rewritten: several errors in that code have been fixed, and its slowest computations have been rewritten to run much faster. The model and the estimation method are the same.
+
+## Changes since 0.1.1
+
+-   `bg_integral()` now computes each event's in-region kernel mass exactly on a pixel grid (`method = "grid"`, the new default) instead of by Monte Carlo. With not enough points the Monte Carlo estimate was too noisy for narrow kernels. This changes fitted results. The old estimate is still available as `method = "mc"`, and `fit_semihawkes()` gains `bg_integral_args` to pass options to `bg_integral()`.
