@@ -33,16 +33,24 @@
 #'   kernel is estimated on (e.g. `list(x_range = 1500, x_step = 100)`). The
 #'   default grid reaches 1000 linear units from each event. Default
 #'   `list()` (the function's own defaults).
+#' @param bg_integral_args A named list of extra arguments passed to
+#'   [bg_integral()] (through [add_bg_integral()]) for the edge correction of
+#'   the spatial background, e.g. `list(eps = 10)` for a finer pixel grid, or
+#'   `list(method = "mc")` for the Monte Carlo estimate of earlier versions.
+#'   Default `list()`: the deterministic grid integral with its default
+#'   pixel size.
 #' @param n_iter Maximum number of EM iterations (the original `maxit`);
 #'   default `50`.
 #' @param tol Convergence tolerance on `abs(llik - llik_prev)` (the
 #'   original `tolA`); default `0.001`.
 #' @param tol_A Stop early if `A` drops below this (the original's
 #'   `A < 0.001` stopping rule); default `0.001`.
-#' @param seed Optional integer seed for the Monte Carlo edge-correction
-#'   integral computed by [add_bg_integral()]. That integral is stochastic, so
-#'   two runs with the same data differ slightly unless a seed is fixed here
-#'   (or `set.seed()` is called beforehand). Default `NULL` (unseeded).
+#' @param seed Optional integer seed, used only with
+#'   `bg_integral_args = list(method = "mc")`: the Monte Carlo edge-correction
+#'   integral is then stochastic, and two runs with the same data differ
+#'   unless a seed is fixed here (or `set.seed()` is called beforehand). The
+#'   default grid integral uses no random numbers, so the fit is the same
+#'   whatever the seed. Default `NULL`.
 #' @param restore_rng Passed to [bg_integral()] when `seed` is supplied. If
 #'   `TRUE` (the default), the global random-number state is put back
 #'   afterwards, so the seed affects only the edge-correction integral. If
@@ -136,6 +144,7 @@ fit_semihawkes <- function(points, region, date_col, cell_size, cache_dir,
                            bandwidth_args = list(),
                            trigger_window_days = 90, trigger_window_dist = NULL,
                            trigger_spatial_args = list(),
+                           bg_integral_args = list(),
                            n_iter = 50, tol = 0.001, tol_A = 0.001, seed = NULL,
                            nprocs = 1, checkpoint_dir = NULL, verbose = TRUE,
                            exclude_self = TRUE, restore_rng = TRUE) {
@@ -147,11 +156,14 @@ fit_semihawkes <- function(points, region, date_col, cell_size, cache_dir,
   events <- prepare_events(points, region, date_col,
                            start_date = start_date, end_date = end_date, crs = crs)
   events <- do.call(add_adaptive_bandwidth, c(list(x = events), bandwidth_args))
-  events <- if (is.null(seed)) {
-    add_bg_integral(events)
-  } else {
-    add_bg_integral(events, seed = seed, restore_rng = restore_rng)
+  if (!is.list(bg_integral_args)) {
+    stop("`bg_integral_args` must be a list.", call. = FALSE)
   }
+  if (!is.null(seed)) {
+    bg_integral_args$seed <- seed
+    bg_integral_args$restore_rng <- restore_rng
+  }
+  events <- do.call(add_bg_integral, c(list(x = events), bg_integral_args))
 
   if (!is.null(checkpoint_dir) && !dir.exists(checkpoint_dir)) {
     dir.create(checkpoint_dir, recursive = TRUE)

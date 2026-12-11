@@ -346,3 +346,33 @@ test_that("fit_semihawkes rejects an invalid nprocs before preparing the data", 
     "whole number of workers"
   )
 })
+
+test_that("fit_semihawkes's edge correction is deterministic by default and follows bg_integral_args", {
+  d <- make_city_scale_data(n = 150, seed = 1)
+  ev <- prepare_events(d$points, d$region, "event_date")
+  ev <- do.call(add_adaptive_bandwidth, c(list(x = ev), default_bandwidth_args))
+
+  # Default: the grid integral, the same whatever the seed
+  fit1 <- run_fit_safe(d, tol = -1, tol_A = -1, n_iter = 1, seed = 1)
+  fit2 <- run_fit_safe(d, tol = -1, tol_A = -1, n_iter = 1, seed = 2)
+  expect_equal(fit1$events$events$bg.integral,
+               bg_integral(ev$events$coorx, ev$events$coory,
+                           ev$events$bandwidth, ev$region))
+  expect_identical(fit1$events$events$bg.integral,
+                   fit2$events$events$bg.integral)
+  expect_identical(fit1$A, fit2$A)
+
+  # The Monte Carlo estimate of earlier versions, through bg_integral_args
+  fit_mc <- run_fit_safe(d, tol = -1, tol_A = -1, n_iter = 1, seed = 3,
+                         bg_integral_args = list(method = "mc", n_mc = 500))
+  expect_equal(fit_mc$events$events$bg.integral,
+               bg_integral(ev$events$coorx, ev$events$coory,
+                           ev$events$bandwidth, ev$region,
+                           method = "mc", n_mc = 500, seed = 3))
+
+  expect_error(
+    fit_semihawkes(d$points, d$region, "event_date", cell_size = 1000,
+                   cache_dir = tempfile(), bg_integral_args = "grid"),
+    "bg_integral_args"
+  )
+})
