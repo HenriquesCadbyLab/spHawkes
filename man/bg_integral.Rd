@@ -33,7 +33,8 @@ as in earlier versions). See \emph{Methods}.}
 Default \code{NULL}, meaning a tenth of the smallest bandwidth.}
 
 \item{n_mc}{For \code{method = "mc"}: number of Monte Carlo points drawn in
-\code{region}; default \code{3000}, matching the original script.}
+\code{region}; default \code{3000}, matching the original script. \code{n_mc}, \code{cap}
+and \code{seed} are ignored, with a warning, by \code{method = "grid"}.}
 
 \item{cap}{For \code{method = "mc"}: values above \code{cap} are set to \code{1}
 (default \code{0.99}), since a fully-interior kernel should integrate to ~1

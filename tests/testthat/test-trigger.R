@@ -3,7 +3,7 @@ make_ready_events2 <- function(n = 50, seed = 11) {
   ev <- prepare_events(synth$points, synth$region, date_col = "event_date",
                         start_date = "2020-01-01")
   ev <- add_adaptive_bandwidth(ev, k = 3, min_dist = 10, min_bandwidth = 50)
-  ev <- add_bg_integral(ev, n_mc = 500, seed = 1)
+  ev <- add_bg_integral(ev)
   ev
 }
 

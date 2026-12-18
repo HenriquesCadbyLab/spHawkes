@@ -159,7 +159,7 @@ fit_semihawkes <- function(points, region, date_col, cell_size, cache_dir,
   if (!is.list(bg_integral_args)) {
     stop("`bg_integral_args` must be a list.", call. = FALSE)
   }
-  if (!is.null(seed)) {
+  if (!is.null(seed) && identical(bg_integral_args$method, "mc")) {
     bg_integral_args$seed <- seed
     bg_integral_args$restore_rng <- restore_rng
   }

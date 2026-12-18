@@ -6,7 +6,7 @@ make_em_step_inputs <- function(n = 250, seed = 21, cell_size = 150,
   ev <- prepare_events(synth$points, padded_region, date_col = "event_date",
                        start_date = "2020-01-01")
   ev <- add_adaptive_bandwidth(ev, k = 3, min_dist = 10, min_bandwidth = 50)
-  ev <- add_bg_integral(ev, n_mc = 500, seed = 1)
+  ev <- add_bg_integral(ev)
 
   trend   <- temporal_base_trend(ev)
   weekly  <- temporal_base_weekly(ev)

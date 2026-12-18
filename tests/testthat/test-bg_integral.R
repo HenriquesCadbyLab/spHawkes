@@ -4,7 +4,7 @@ test_that("bg_integral returns values in (0, 1]", {
   ev <- add_adaptive_bandwidth(ev, k = 5, min_dist = 150, min_bandwidth = 50)
 
   vals <- bg_integral(ev$events$coorx, ev$events$coory, ev$events$bandwidth,
-                       ev$region, n_mc = 500, seed = 42)
+                       ev$region)
   expect_length(vals, nrow(ev$events))
   expect_true(all(vals > 0 & vals <= 1))
 })
@@ -18,7 +18,8 @@ test_that("bg_integral gives values near 1 for points well inside a moderate reg
     ncol = 2, byrow = TRUE
   )))
   region <- sf::st_sf(id = 1, geometry = sf::st_sfc(square, crs = 32717))
-  val <- bg_integral(0, 0, 100, region, n_mc = 5000, seed = 1)
+  expect_gt(bg_integral(0, 0, 100, region), 0.999)
+  val <- bg_integral(0, 0, 100, region, method = "mc", n_mc = 5000, seed = 1)
   expect_gt(val, 0.85)
 })
 
@@ -32,7 +33,7 @@ test_that("add_bg_integral adds bg.integral and keeps row count consistent", {
   d <- make_synthetic_data(n = 100)
   ev <- prepare_events(d$points, d$region, "event_date")
   ev <- add_adaptive_bandwidth(ev, k = 5, min_dist = 150, min_bandwidth = 50)
-  ev <- add_bg_integral(ev, n_mc = 500, seed = 7)
+  ev <- add_bg_integral(ev)
 
   expect_true("bg.integral" %in% names(ev$events))
   expect_equal(ev$n_kept, nrow(ev$events))
@@ -160,3 +161,16 @@ test_that("bg_integral() rejects a bad eps, bandwidth or method", {
   expect_error(bg_integral(100, 100, -1, region), "bandwidth")
   expect_error(bg_integral(100, 100, 200, region, method = "exact"))
 })
+
+test_that("the grid integral warns about Monte Carlo arguments it ignores", {
+  xy <- sf::st_coordinates(sim_events)[1:3, ]
+  expect_warning(
+    bg_integral(xy[, 1], xy[, 2], rep(300, 3), sim_region, n_mc = 500, seed = 1),
+    "used only with `method = \"mc\"`"
+  )
+  expect_no_warning(bg_integral(xy[, 1], xy[, 2], rep(300, 3), sim_region))
+  expect_no_warning(
+    bg_integral(xy[, 1], xy[, 2], rep(300, 3), sim_region, method = "mc", n_mc = 500, seed = 1)
+  )
+})
+

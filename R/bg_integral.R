@@ -36,7 +36,8 @@
 #' @param eps For `method = "grid"`: pixel side, in the units of the CRS.
 #'   Default `NULL`, meaning a tenth of the smallest bandwidth.
 #' @param n_mc For `method = "mc"`: number of Monte Carlo points drawn in
-#'   `region`; default `3000`, matching the original script.
+#'   `region`; default `3000`, matching the original script. `n_mc`, `cap`
+#'   and `seed` are ignored, with a warning, by `method = "grid"`.
 #' @param cap For `method = "mc"`: values above `cap` are set to `1`
 #'   (default `0.99`), since a fully-interior kernel should integrate to ~1
 #'   and larger Monte Carlo noise is expected near that ceiling.
@@ -73,6 +74,12 @@ bg_integral <- function(coorx, coory, bandwidth, region,
   method <- match.arg(method)
 
   if (method == "grid") {
+    mc_args <- c("n_mc", "cap", "seed")[c(!missing(n_mc), !missing(cap), !is.null(seed))]
+    if (length(mc_args)) {
+      warning("`", paste(mc_args, collapse = "`, `"), "` ", if (length(mc_args) == 1) "is" else "are",
+              " used only with `method = \"mc\"` and ignored by the grid integral.",
+              call. = FALSE)
+    }
     if (n == 0) return(numeric(0))
     if (!is.numeric(bandwidth) || any(!is.finite(bandwidth)) ||
         any(bandwidth <= 0)) {
