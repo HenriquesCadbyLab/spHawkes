@@ -41,8 +41,14 @@
 #'   pixel size.
 #' @param n_iter Maximum number of EM iterations (the original `maxit`);
 #'   default `50`.
-#' @param tol Convergence tolerance on `abs(llik - llik_prev)` (the
-#'   original `tolA`); default `0.001`.
+#' @param tol Convergence tolerance on the change in `llik` between two
+#'   iterations (the original `tolA`); default `0.001`. With
+#'   `leave_own_out = TRUE` it applies to `llik_loo` instead. Not used when
+#'   `tol_par` is set.
+#' @param tol_par Optional convergence tolerance on the parameters: if set,
+#'   the fit stops when, between two iterations, `A` changes by less than
+#'   `tol_par` and `mu` by less than `tol_par` in relative terms, and the
+#'   `tol` rule is not used. Default `NULL` (use `tol`).
 #' @param tol_A Stop early if `A` drops below this (the original's
 #'   `A < 0.001` stopping rule); default `0.001`.
 #' @param seed Optional integer seed, used only with
@@ -77,12 +83,33 @@
 #' @param exclude_self Passed to `trigger_evaluate()`/`em_step()` for the
 #'   whole EM run; default `TRUE`. Set to `FALSE` to reproduce the original
 #'   script's `calculate_excite()` exactly.
+#' @param leave_own_out Logical. If `TRUE`, each event's spatial background
+#'   is evaluated without that event's own kernel in the E-step (see
+#'   [background_intensity()]), so that an event is not asked whether it is
+#'   background against a surface partly built from itself. The surface and
+#'   its integral over the region are unchanged. `llik` is still the
+#'   log-likelihood of the fitted model, with the full surface; the
+#'   leave-one-out score is returned as `llik_loo` and kept in
+#'   `history$llik_loo`, and the `tol` rule applies to it. Mainly for use
+#'   with `A_fixed`, as in [fit_semihawkes_profile()]: with `A` free, the EM
+#'   update of `A` does not maximize the leave-one-out score (see
+#'   `vignette("profile-likelihood")`). Default `FALSE`.
+#' @param A_fixed Optional single non-negative number: hold the branching
+#'   ratio `A` at this value throughout, re-estimating everything else
+#'   (`mu`, the background components and the triggering kernels). Used by
+#'   [fit_semihawkes_profile()]. Default `NULL` (estimate `A`).
+#' @param init Optional: a previous fit (a `semihawkes_fit`) of the same
+#'   data with the same grids. Its background, temporal components,
+#'   triggering kernels, `mu` and `A` are the starting values instead of the
+#'   "Loop 0" initial guesses, so the EM continues from that fit (with `A`
+#'   replaced by `A_fixed` if that is set). Default `NULL`.
 #'
 #' @return A list of class `"semihawkes_fit"` with elements:
 #'   \describe{
 #'     \item{events}{The `semihawkes_events` object used throughout.}
 #'     \item{history}{A `data.frame` with one row per iteration:
-#'       `iteration`, `mu`, `A`, `llik`, `lambda_at_all` -- the in-memory
+#'       `iteration`, `mu`, `A`, `llik`, `lambda_at_all`, and `llik_loo`
+#'       with `leave_own_out = TRUE` -- the in-memory
 #'       equivalent of the original script's `results_summary` built by
 #'       re-reading every `Loop/LoopK/Results.RData` file.}
 #'     \item{background, trend, weekly, monthly, temporal_trigger,
@@ -91,8 +118,11 @@
 #'     \item{mu, A, llik, lambda_at_all, lambda_at_events, bgprobs}{The
 #'       final iteration's scalar/vector estimates.}
 #'     \item{n_iter}{Number of EM iterations actually run.}
-#'     \item{stop_reason}{`"A_below_tol_A"`, `"llik_converged"`, or
-#'       `"max_iter"`.}
+#'     \item{leave_own_out, A_fixed}{The settings used.}
+#'     \item{llik_loo}{With `leave_own_out = TRUE`, the final leave-one-out
+#'       score; otherwise equal to `llik`.}
+#'     \item{stop_reason}{`"A_below_tol_A"`, `"llik_converged"`,
+#'       `"par_converged"`, or `"max_iter"`.}
 #'   }
 #'
 #' @section Choosing the triggering reach:
@@ -147,9 +177,23 @@ fit_semihawkes <- function(points, region, date_col, cell_size, cache_dir,
                            bg_integral_args = list(),
                            n_iter = 50, tol = 0.001, tol_A = 0.001, seed = NULL,
                            nprocs = 1, checkpoint_dir = NULL, verbose = TRUE,
-                           exclude_self = TRUE, restore_rng = TRUE) {
+                           exclude_self = TRUE, restore_rng = TRUE,
+                           leave_own_out = FALSE, tol_par = NULL,
+                           A_fixed = NULL, init = NULL) {
 
   .check_flag(restore_rng, "restore_rng")
+  .check_flag(leave_own_out, "leave_own_out")
+  if (!is.null(tol_par) &&
+      (!is.numeric(tol_par) || length(tol_par) != 1 || is.na(tol_par) || tol_par <= 0)) {
+    stop("`tol_par` must be NULL or a single positive number.", call. = FALSE)
+  }
+  if (!is.null(A_fixed) &&
+      (!is.numeric(A_fixed) || length(A_fixed) != 1 || is.na(A_fixed) || A_fixed < 0)) {
+    stop("`A_fixed` must be NULL or a single non-negative number.", call. = FALSE)
+  }
+  if (!is.null(init) && !inherits(init, "semihawkes_fit")) {
+    stop("`init` must be a fit returned by fit_semihawkes().", call. = FALSE)
+  }
   .check_nprocs(nprocs)
 
   ## --- Part 1: data preparation (unchanged from the earlier port) --------
@@ -179,6 +223,24 @@ fit_semihawkes <- function(points, region, date_col, cell_size, cache_dir,
 
   temporal_trigger <- trigger_temporal_init()
   spatial_trigger  <- do.call(trigger_spatial_init, trigger_spatial_args)
+
+  if (!is.null(init)) {
+    if (length(init$bgprobs) != nrow(events$events)) {
+      stop("`init` was fitted to different events (", length(init$bgprobs),
+           " against ", nrow(events$events), ").", call. = FALSE)
+    }
+    if (!isTRUE(all.equal(init$spatial_trigger$x, spatial_trigger$x)) ||
+        !isTRUE(all.equal(init$spatial_trigger$y, spatial_trigger$y)) ||
+        !isTRUE(all.equal(init$background$x, background$x)) ||
+        !isTRUE(all.equal(init$background$y, background$y))) {
+      stop("`init` has different grids from the ones this call asks for ",
+           "(`cell_size` or `trigger_spatial_args`).", call. = FALSE)
+    }
+    trend <- init$trend; weekly <- init$weekly; monthly <- init$monthly
+    background <- init$background
+    temporal_trigger <- init$temporal_trigger
+    spatial_trigger  <- init$spatial_trigger
+  }
 
   # The temporal kernel is estimated by binning the time lags of the pairs
   # `trigger_pairs()` keeps onto the kernel's grid, which ends at its cutoff.
@@ -263,22 +325,37 @@ fit_semihawkes <- function(points, region, date_col, cell_size, cache_dir,
   # Read once here rather than from disk at every iteration.
   marks <- .read_spatial_marks(cache_dir, nrow(events$events))
 
-  bgint0 <- background_intensity(events, trend, weekly, monthly, background)
+  bgint0 <- background_intensity(events, trend, weekly, monthly, background,
+                                 leave_own_out = leave_own_out)
   trig0  <- trigger_evaluate(events, background, temporal_trigger, spatial_trigger,
                              exclude_self = exclude_self, nprocs = nprocs)
 
   n_events <- nrow(events$events)
   A  <- n_events / (2 * trig0$at_all)
   mu <- n_events / (2 * bgint0$bg_at_all)
+  if (!is.null(init)) {
+    A <- init$A
+    mu <- init$mu
+  }
+  if (!is.null(A_fixed)) {
+    # A held fixed: choose mu so that the intensity integrates to n.
+    A <- A_fixed
+    mu_n <- (n_events - A * trig0$at_all) / bgint0$bg_at_all
+    if (is.finite(mu_n) && mu_n > 0) mu <- mu_n
+  }
 
   lambda_at_events <- mu * bgint0$bg_at_events + A * trig0$at_events
   lambda_at_all    <- mu * bgint0$bg_at_all    + A * trig0$at_all
-  llik <- -(-sum(log(lambda_at_events)) + lambda_at_all)
+  llik_loo <- sum(log(lambda_at_events)) - lambda_at_all
+  llik <- sum(log(mu * bgint0$bg_at_events_full + A * trig0$at_events)) - lambda_at_all
   bgprobs <- mu * bgint0$bg_at_events / lambda_at_events
 
   history <- data.frame(iteration = 0L, mu = mu, A = A, llik = llik,
                         lambda_at_all = lambda_at_all)
-  llik_prev <- llik
+  if (leave_own_out) history$llik_loo <- llik_loo
+  # The `tol` rule follows the objective the E-step uses: the leave-one-out
+  # score with `leave_own_out = TRUE`, the log-likelihood otherwise.
+  score_prev <- if (leave_own_out) llik_loo else llik
   stop_reason <- "max_iter"
 
   # Evaluated with the current components; each em_step() starts from these
@@ -296,9 +373,12 @@ fit_semihawkes <- function(points, region, date_col, cell_size, cache_dir,
                     temporal_trigger, spatial_trigger, mu, A,
                     pairs = pairs, cache_dir = cache_dir,
                     cell_size = cell_size, exclude_self = exclude_self,
-                    nprocs = nprocs, bgint = bgint, trig = trig, marks = marks)
+                    nprocs = nprocs, bgint = bgint, trig = trig, marks = marks,
+                    leave_own_out = leave_own_out, A_fixed = A_fixed)
 
-    mu <- step$mu; A <- step$A; llik <- step$llik
+    mu_prev <- mu; A_prev <- A
+    mu <- step$mu; A <- step$A; llik <- step$llik; llik_loo <- step$llik_loo
+    score <- if (leave_own_out) llik_loo else llik
     lambda_at_all <- step$lambda_at_all
     lambda_at_events <- step$lambda_at_events
     bgprobs <- step$bgprobs
@@ -309,9 +389,10 @@ fit_semihawkes <- function(points, region, date_col, cell_size, cache_dir,
     bgint <- step$bgint
     trig  <- step$trig
 
-    history <- rbind(history, data.frame(
-      iteration = kk, mu = mu, A = A, llik = llik, lambda_at_all = lambda_at_all
-    ))
+    row <- data.frame(iteration = kk, mu = mu, A = A, llik = llik,
+                      lambda_at_all = lambda_at_all)
+    if (leave_own_out) row$llik_loo <- step$llik_loo
+    history <- rbind(history, row)
 
     if (isTRUE(verbose)) {
       message(sprintf("  mu = %.6g, A = %.6g, llik = %.6g", mu, A, llik))
@@ -321,20 +402,30 @@ fit_semihawkes <- function(points, region, date_col, cell_size, cache_dir,
       saveRDS(step, file.path(checkpoint_dir, sprintf("step_%03d.rds", kk)))
     }
 
-    if (A < tol_A) {
+    if (is.null(A_fixed) && A < tol_A) {
       stop_reason <- "A_below_tol_A"
       if (isTRUE(verbose)) message("A < tol_A: stopping.")
       break
     }
-    if (!is.na(llik_prev) && abs(llik - llik_prev) < tol) {
+    if (!is.null(tol_par)) {
+      if (abs(A - A_prev) < tol_par && abs(mu / mu_prev - 1) < tol_par) {
+        stop_reason <- "par_converged"
+        if (isTRUE(verbose)) {
+          message(sprintf("|delta A| = %.6g and |delta mu|/mu = %.6g < %.6g: stopping.",
+                          abs(A - A_prev), abs(mu / mu_prev - 1), tol_par))
+        }
+        break
+      }
+    } else if (!is.na(score_prev) && abs(score - score_prev) < tol) {
       stop_reason <- "llik_converged"
       if (isTRUE(verbose)) {
-        message(sprintf("|delta llik| = %.6g < %.6g: stopping.",
-                        abs(llik - llik_prev), tol))
+        message(sprintf("|delta %s| = %.6g < %.6g: stopping.",
+                        if (leave_own_out) "llik_loo" else "llik",
+                        abs(score - score_prev), tol))
       }
       break
     }
-    llik_prev <- llik
+    score_prev <- score
   }
 
   out <- list(
@@ -343,7 +434,8 @@ fit_semihawkes <- function(points, region, date_col, cell_size, cache_dir,
     temporal_trigger = temporal_trigger, spatial_trigger = spatial_trigger,
     mu = mu, A = A, llik = llik, lambda_at_all = lambda_at_all,
     lambda_at_events = lambda_at_events, bgprobs = bgprobs,
-    n_iter = n_iter_run, stop_reason = stop_reason
+    n_iter = n_iter_run, stop_reason = stop_reason,
+    leave_own_out = leave_own_out, A_fixed = A_fixed, llik_loo = llik_loo
   )
   class(out) <- "semihawkes_fit"
   out
@@ -354,6 +446,11 @@ print.semihawkes_fit <- function(x, ...) {
   cat("<semihawkes_fit>\n")
   cat(sprintf("  %d iterations (stopped: %s)\n", x$n_iter, x$stop_reason))
   cat(sprintf("  mu = %.6g, A = %.6g, llik = %.6g\n", x$mu, x$A, x$llik))
+  if (isTRUE(x$leave_own_out)) {
+    cat(sprintf("  E-step background left out each event's own kernel (llik_loo = %.6g)\n",
+                x$llik_loo))
+  }
+  if (!is.null(x$A_fixed)) cat("  A held fixed\n")
   cat("  summary() for the background/triggering decomposition\n")
   invisible(x)
 }
@@ -465,6 +562,7 @@ print.summary.semihawkes_fit <- function(x, ...) {
   reason <- switch(x$stop_reason,
                    A_below_tol_A  = "A fell below tol_A",
                    llik_converged = "log-likelihood converged",
+                   par_converged  = "A and mu stopped changing (tol_par)",
                    max_iter       = "reached n_iter without converging",
                    x$stop_reason)
 

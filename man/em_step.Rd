@@ -22,7 +22,9 @@ em_step(
   exclude_self = TRUE,
   bgint = NULL,
   trig = NULL,
-  marks = NULL
+  marks = NULL,
+  leave_own_out = FALSE,
+  A_fixed = NULL
 )
 }
 \arguments{
@@ -71,15 +73,28 @@ computed for any other inputs give wrong results.}
 a list with one logical matrix per event, as \code{\link[=fit_semihawkes]{fit_semihawkes()}} does once
 per fit. Passed to \code{\link[=trigger_edge_correction]{trigger_edge_correction()}}; \code{NULL} (the default)
 reads them from \code{cache_dir} at this step.}
+
+\item{leave_own_out}{Passed to \code{background_intensity()}: evaluate each
+event's background without its own kernel. Default \code{FALSE}.}
+
+\item{A_fixed}{Optional single non-negative number: hold the branching
+ratio at this value instead of updating it (used by
+\code{\link[=fit_semihawkes_profile]{fit_semihawkes_profile()}}). Default \code{NULL} (update \code{A}).}
 }
 \value{
 A list of class \code{"semihawkes_em_step"} with the updated
-\code{mu}, \code{A}, \code{llik}, \code{lambda_at_all}, \code{lambda_at_events}, \code{bgprobs},
+\code{mu}, \code{A}, \code{llik}, \code{llik_loo}, \code{lambda_at_all}, \code{lambda_at_events},
+\code{bgprobs},
 the refreshed \code{background}, \code{trend}, \code{weekly}, \code{monthly},
 \code{temporal_trigger}, \code{spatial_trigger} objects, and \code{bgint} and \code{trig},
 the background intensity and triggering contributions evaluated with
 those refreshed components -- everything needed to feed straight into
-the next call to \code{em_step()}.
+the next call to \code{em_step()}. \code{llik} is always the log-likelihood of
+the fitted model, with the full background surface. With
+\code{leave_own_out = TRUE}, \code{llik_loo} is the leave-one-out score that uses
+the background without each event's own kernel, and \code{lambda_at_events}
+and \code{bgprobs} are the leave-one-out values used by the E-step; otherwise
+\code{llik_loo} equals \code{llik}.
 }
 \description{
 Single EM step: E-step responsibilities + M-step update of A, mu, and all

@@ -5,7 +5,14 @@
 \title{Combine temporal and spatial background components into the background
 intensity shape (without the scalar \code{mu} parameter)}
 \usage{
-background_intensity(events, trend, weekly, monthly, spatial)
+background_intensity(
+  events,
+  trend,
+  weekly,
+  monthly,
+  spatial,
+  leave_own_out = FALSE
+)
 }
 \arguments{
 \item{events}{A \code{semihawkes_events} object (from \code{\link[=prepare_events]{prepare_events()}}).}
@@ -16,11 +23,23 @@ background_intensity(events, trend, weekly, monthly, spatial)
 
 \item{spatial}{A \code{"semihawkes_spatial_base"} object from
 \code{\link[=background_spatial]{background_spatial()}}.}
+
+\item{leave_own_out}{Logical. If \code{TRUE}, each event's spatial background
+is evaluated without that event's own kernel (a leave-one-out
+background), using \code{spatial$own_at_events}; values are floored at
+\code{1e-3} times the mean over events so that no event has zero background.
+The surface on the grid, and so \code{bg_at_all}, is unchanged. Default
+\code{FALSE}.}
 }
 \value{
 A list with elements:
 \describe{
-\item{mub_events}{Spatial background value at each event's location.}
+\item{mub_events}{Spatial background value at each event's location
+(without the event's own kernel if \code{leave_own_out = TRUE}).}
+\item{bg_at_events_full}{Like \code{bg_at_events}, but always with the
+full surface, own kernels included: the background of the fitted
+model at the events. Equal to \code{bg_at_events} when
+\code{leave_own_out = FALSE}.}
 \item{bg_at_events}{\code{trend * weekly * monthly * mub_events} at each
 event -- the background intensity shape at the observed events,
 i.e. \eqn{\mu(s_i,t_i)/\mu_0}.}

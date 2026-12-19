@@ -26,7 +26,11 @@ fit_semihawkes(
   checkpoint_dir = NULL,
   verbose = TRUE,
   exclude_self = TRUE,
-  restore_rng = TRUE
+  restore_rng = TRUE,
+  leave_own_out = FALSE,
+  tol_par = NULL,
+  A_fixed = NULL,
+  init = NULL
 )
 }
 \arguments{
@@ -75,8 +79,10 @@ pixel size.}
 \item{n_iter}{Maximum number of EM iterations (the original \code{maxit});
 default \code{50}.}
 
-\item{tol}{Convergence tolerance on \code{abs(llik - llik_prev)} (the
-original \code{tolA}); default \code{0.001}.}
+\item{tol}{Convergence tolerance on the change in \code{llik} between two
+iterations (the original \code{tolA}); default \code{0.001}. With
+\code{leave_own_out = TRUE} it applies to \code{llik_loo} instead. Not used when
+\code{tol_par} is set.}
 
 \item{tol_A}{Stop early if \code{A} drops below this (the original's
 \code{A < 0.001} stopping rule); default \code{0.001}.}
@@ -118,13 +124,42 @@ script's \code{calculate_excite()} exactly.}
 afterwards, so the seed affects only the edge-correction integral. If
 \code{FALSE}, the generator is left in the state the seeded draw produces, as
 earlier versions of the package did.}
+
+\item{leave_own_out}{Logical. If \code{TRUE}, each event's spatial background
+is evaluated without that event's own kernel in the E-step (see
+\code{\link[=background_intensity]{background_intensity()}}), so that an event is not asked whether it is
+background against a surface partly built from itself. The surface and
+its integral over the region are unchanged. \code{llik} is still the
+log-likelihood of the fitted model, with the full surface; the
+leave-one-out score is returned as \code{llik_loo} and kept in
+\code{history$llik_loo}, and the \code{tol} rule applies to it. Mainly for use
+with \code{A_fixed}, as in \code{\link[=fit_semihawkes_profile]{fit_semihawkes_profile()}}: with \code{A} free, the EM
+update of \code{A} does not maximize the leave-one-out score (see
+\code{vignette("profile-likelihood")}). Default \code{FALSE}.}
+
+\item{tol_par}{Optional convergence tolerance on the parameters: if set,
+the fit stops when, between two iterations, \code{A} changes by less than
+\code{tol_par} and \code{mu} by less than \code{tol_par} in relative terms, and the
+\code{tol} rule is not used. Default \code{NULL} (use \code{tol}).}
+
+\item{A_fixed}{Optional single non-negative number: hold the branching
+ratio \code{A} at this value throughout, re-estimating everything else
+(\code{mu}, the background components and the triggering kernels). Used by
+\code{\link[=fit_semihawkes_profile]{fit_semihawkes_profile()}}. Default \code{NULL} (estimate \code{A}).}
+
+\item{init}{Optional: a previous fit (a \code{semihawkes_fit}) of the same
+data with the same grids. Its background, temporal components,
+triggering kernels, \code{mu} and \code{A} are the starting values instead of the
+"Loop 0" initial guesses, so the EM continues from that fit (with \code{A}
+replaced by \code{A_fixed} if that is set). Default \code{NULL}.}
 }
 \value{
 A list of class \code{"semihawkes_fit"} with elements:
 \describe{
 \item{events}{The \code{semihawkes_events} object used throughout.}
 \item{history}{A \code{data.frame} with one row per iteration:
-\code{iteration}, \code{mu}, \code{A}, \code{llik}, \code{lambda_at_all} -- the in-memory
+\code{iteration}, \code{mu}, \code{A}, \code{llik}, \code{lambda_at_all}, and \code{llik_loo}
+with \code{leave_own_out = TRUE} -- the in-memory
 equivalent of the original script's \code{results_summary} built by
 re-reading every \code{Loop/LoopK/Results.RData} file.}
 \item{background, trend, weekly, monthly, temporal_trigger,
@@ -133,8 +168,11 @@ with a ready-to-use \verb{$fun} evaluator.}
 \item{mu, A, llik, lambda_at_all, lambda_at_events, bgprobs}{The
 final iteration's scalar/vector estimates.}
 \item{n_iter}{Number of EM iterations actually run.}
-\item{stop_reason}{\code{"A_below_tol_A"}, \code{"llik_converged"}, or
-\code{"max_iter"}.}
+\item{leave_own_out, A_fixed}{The settings used.}
+\item{llik_loo}{With \code{leave_own_out = TRUE}, the final leave-one-out
+score; otherwise equal to \code{llik}.}
+\item{stop_reason}{\code{"A_below_tol_A"}, \code{"llik_converged"},
+\code{"par_converged"}, or \code{"max_iter"}.}
 }
 }
 \description{

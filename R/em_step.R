@@ -25,6 +25,11 @@
 #'   every call; to reuse them across steps, pass a cluster, as
 #'   [fit_semihawkes()] does.
 #' @param exclude_self Passed to `trigger_evaluate()`; default `TRUE`.
+#' @param leave_own_out Passed to `background_intensity()`: evaluate each
+#'   event's background without its own kernel. Default `FALSE`.
+#' @param A_fixed Optional single non-negative number: hold the branching
+#'   ratio at this value instead of updating it (used by
+#'   [fit_semihawkes_profile()]). Default `NULL` (update `A`).
 #' @param bgint,trig Optional. The results of `background_intensity()` and
 #'   `trigger_evaluate()` for exactly the `background`, `trend`, `weekly`,
 #'   `monthly` and triggering kernels passed in, as returned in `$bgint`
@@ -38,12 +43,18 @@
 #'   reads them from `cache_dir` at this step.
 #'
 #' @return A list of class `"semihawkes_em_step"` with the updated
-#'   `mu`, `A`, `llik`, `lambda_at_all`, `lambda_at_events`, `bgprobs`,
+#'   `mu`, `A`, `llik`, `llik_loo`, `lambda_at_all`, `lambda_at_events`,
+#'   `bgprobs`,
 #'   the refreshed `background`, `trend`, `weekly`, `monthly`,
 #'   `temporal_trigger`, `spatial_trigger` objects, and `bgint` and `trig`,
 #'   the background intensity and triggering contributions evaluated with
 #'   those refreshed components -- everything needed to feed straight into
-#'   the next call to `em_step()`.
+#'   the next call to `em_step()`. `llik` is always the log-likelihood of
+#'   the fitted model, with the full background surface. With
+#'   `leave_own_out = TRUE`, `llik_loo` is the leave-one-out score that uses
+#'   the background without each event's own kernel, and `lambda_at_events`
+#'   and `bgprobs` are the leave-one-out values used by the E-step; otherwise
+#'   `llik_loo` equals `llik`.
 #' @examples
 #' \donttest{
 #' # A quick fit to one year of the bundled simulated data: a coarse grid, a
@@ -74,7 +85,8 @@
 em_step <- function(events, background, trend, weekly, monthly,
                     temporal_trigger, spatial_trigger, mu, A,
                     pairs, cache_dir, cell_size, nprocs = 1, exclude_self = TRUE,
-                    bgint = NULL, trig = NULL, marks = NULL) {
+                    bgint = NULL, trig = NULL, marks = NULL,
+                    leave_own_out = FALSE, A_fixed = NULL) {
 
   ev <- events$events
 
@@ -83,7 +95,8 @@ em_step <- function(events, background, trend, weekly, monthly,
   # passed in here, so fit_semihawkes() hands them over rather than having
   # them evaluated a second time.
   if (is.null(bgint)) {
-    bgint <- background_intensity(events, trend, weekly, monthly, background)
+    bgint <- background_intensity(events, trend, weekly, monthly, background,
+                                  leave_own_out = leave_own_out)
   } else if (length(bgint$bg_at_events) != nrow(ev)) {
     stop("`bgint` does not match `events`; leave it as NULL to evaluate it here.",
          call. = FALSE)
@@ -117,7 +130,7 @@ em_step <- function(events, background, trend, weekly, monthly,
 
   ## --- 4. Refresh background intensity shape with the new components -----
   bgint_new <- background_intensity(events, trend_new, weekly_new, monthly_new,
-                                    background_new)
+                                    background_new, leave_own_out = leave_own_out)
 
   ## --- 5. M-step: re-estimate triggering kernels --------------------------
   edge_correction <- trigger_edge_correction(events, temporal_trigger, spatial_trigger,
@@ -140,16 +153,21 @@ em_step <- function(events, background, trend, weekly, monthly,
   ## --- 7. M-step (parametric part): closed-form A, mu MLE update ---------
   n_events <- nrow(ev)
   A_new  <- (n_events - sum(bgprobs)) / trig_new$at_all
+  if (!is.null(A_fixed)) A_new <- A_fixed
   mu_new <- (n_events - A_new * trig_new$at_all) / bgint_new$bg_at_all
 
   lambda_at_events_new <- mu_new * bgint_new$bg_at_events + A_new * trig_new$at_events
   lambda_at_all_new    <- mu_new * bgint_new$bg_at_all    + A_new * trig_new$at_all
 
-  llik <- -(-sum(log(lambda_at_events_new)) + lambda_at_all_new)
+  llik_loo <- sum(log(lambda_at_events_new)) - lambda_at_all_new
+  # The fitted model's own log-likelihood: the full background surface at
+  # the events, own kernels included.
+  llik <- sum(log(mu_new * bgint_new$bg_at_events_full +
+                    A_new * trig_new$at_events)) - lambda_at_all_new
   bgprobs_new <- mu_new * bgint_new$bg_at_events / lambda_at_events_new
 
   out <- list(
-    mu = mu_new, A = A_new, llik = llik,
+    mu = mu_new, A = A_new, llik = llik, llik_loo = llik_loo,
     lambda_at_all = lambda_at_all_new,
     lambda_at_events = lambda_at_events_new,
     bgprobs = bgprobs_new,

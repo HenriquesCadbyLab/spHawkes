@@ -34,6 +34,7 @@ reference:
     full EM loop.
   contents:
   - fit_semihawkes
+  - fit_semihawkes_profile
   - em_step
   - summary.semihawkes_fit
   - plot.semihawkes_fit
@@ -170,4 +171,5 @@ articles:
   - getting-started
   - background-and-triggering
   - branching-structure-uq
+  - profile-likelihood
   - milwaukee-drug-deaths

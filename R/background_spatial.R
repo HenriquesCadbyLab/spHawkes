@@ -41,6 +41,10 @@
 #'     \item{fun}{A function `fun(x, y)` that bilinearly interpolates
 #'       `basevalue` at arbitrary coordinates via
 #'       [fields::interp.surface()], returning `NA` outside the grid.}
+#'     \item{own_at_events}{Numeric vector, one value per event: the part of
+#'       `fun()` at each event's own location that comes from that event's
+#'       own kernel, on the same normalized scale. Used by
+#'       [background_intensity()] with `leave_own_out = TRUE`.}
 #'   }
 #'
 #' @references Zhuang, J. and Mateu, J. (2019). A semiparametric
@@ -127,7 +131,13 @@ background_spatial <- function(events, cell_size, resp_weight = NULL,
   }
 
   basevalue <- matrix(basevalue, nrow = nx, ncol = ny)
-  basevalue <- basevalue / mean(basevalue[marks > 0])
+  norm_const <- mean(basevalue[marks > 0])
+  basevalue <- basevalue / norm_const
+
+  ## --- 4. Each event's own kernel at its own location, as fun()'s bilinear
+  ## interpolation sees it (the four surrounding grid nodes), on the same
+  ## normalized scale. background_intensity(leave_own_out = TRUE) subtracts it.
+  own_at_events <- .own_kernel_at_events(ev, weight, grid_x, grid_y) / norm_const
 
   fun <- (function(grid_x, grid_y, basevalue) {
     function(x, y) {
@@ -139,7 +149,7 @@ background_spatial <- function(events, cell_size, resp_weight = NULL,
   })(grid_x, grid_y, basevalue)
 
   out <- list(x = grid_x, y = grid_y, basevalue = basevalue, marks = marks,
-              cell_size = cell_size, fun = fun)
+              cell_size = cell_size, fun = fun, own_at_events = own_at_events)
   class(out) <- "semihawkes_spatial_base"
   out
 }
@@ -167,10 +177,21 @@ print.semihawkes_spatial_base <- function(x, ...) {
 #'   [temporal_base_monthly()] respectively.
 #' @param spatial A `"semihawkes_spatial_base"` object from
 #'   [background_spatial()].
+#' @param leave_own_out Logical. If `TRUE`, each event's spatial background
+#'   is evaluated without that event's own kernel (a leave-one-out
+#'   background), using `spatial$own_at_events`; values are floored at
+#'   `1e-3` times the mean over events so that no event has zero background.
+#'   The surface on the grid, and so `bg_at_all`, is unchanged. Default
+#'   `FALSE`.
 #'
 #' @return A list with elements:
 #'   \describe{
-#'     \item{mub_events}{Spatial background value at each event's location.}
+#'     \item{mub_events}{Spatial background value at each event's location
+#'       (without the event's own kernel if `leave_own_out = TRUE`).}
+#'     \item{bg_at_events_full}{Like `bg_at_events`, but always with the
+#'       full surface, own kernels included: the background of the fitted
+#'       model at the events. Equal to `bg_at_events` when
+#'       `leave_own_out = FALSE`.}
 #'     \item{bg_at_events}{`trend * weekly * monthly * mub_events` at each
 #'       event -- the background intensity shape at the observed events,
 #'       i.e. \eqn{\mu(s_i,t_i)/\mu_0}.}
@@ -199,7 +220,8 @@ print.semihawkes_spatial_base <- function(x, ...) {
 #' summary(bgint$bg_at_events)
 #' bgint$bg_at_all
 #' @export
-background_intensity <- function(events, trend, weekly, monthly, spatial) {
+background_intensity <- function(events, trend, weekly, monthly, spatial,
+                                 leave_own_out = FALSE) {
   if (!inherits(events, "semihawkes_events")) {
     stop("`events` must be a `semihawkes_events` object (see `prepare_events()`).",
          call. = FALSE)
@@ -214,6 +236,7 @@ background_intensity <- function(events, trend, weekly, monthly, spatial) {
     stop("`spatial` must be a `semihawkes_spatial_base` object (see ",
          "`background_spatial()`).", call. = FALSE)
   }
+  .check_flag(leave_own_out, "leave_own_out")
 
   ev <- events$events
   cell_area <- .grid_cell_area(spatial, events$region)
@@ -229,8 +252,20 @@ background_intensity <- function(events, trend, weekly, monthly, spatial) {
          "a different region; rebuild it with `background_spatial()` on these ",
          "events.", call. = FALSE)
   }
-  bg_at_events <- trend$fun(ev$days) * weekly$fun(marks_events$wday) *
-    monthly$fun(marks_events$month) * mub_events
+  mub_events_full <- mub_events
+  if (leave_own_out) {
+    if (length(spatial$own_at_events) != length(mub_events)) {
+      stop("`spatial$own_at_events` is missing or does not match `events`; ",
+           "rebuild `spatial` with `background_spatial()` on these events.",
+           call. = FALSE)
+    }
+    mub_events <- pmax(mub_events - spatial$own_at_events,
+                       1e-3 * mean(mub_events))
+  }
+  temporal_at_events <- trend$fun(ev$days) * weekly$fun(marks_events$wday) *
+    monthly$fun(marks_events$month)
+  bg_at_events <- temporal_at_events * mub_events
+  bg_at_events_full <- temporal_at_events * mub_events_full
 
   mub_grid <- spatial$basevalue
   bg_at_all <- as.numeric(
@@ -240,6 +275,29 @@ background_intensity <- function(events, trend, weekly, monthly, spatial) {
   )
 
   list(mub_events = mub_events, bg_at_events = bg_at_events,
+       bg_at_events_full = bg_at_events_full,
        mub_grid = mub_grid, bg_at_all = bg_at_all,
        marks_events = marks_events)
+}
+
+# Each event's own edge-corrected, weighted Gaussian kernel evaluated at its
+# own location by bilinear interpolation between the four surrounding grid
+# nodes, exactly as `fields::interp.surface()` evaluates the summed surface.
+.own_kernel_at_events <- function(ev, weight, grid_x, grid_y) {
+  nx <- length(grid_x)
+  ny <- length(grid_y)
+  ix <- pmin(pmax(findInterval(ev$coorx, grid_x), 1L), nx - 1L)
+  iy <- pmin(pmax(findInterval(ev$coory, grid_y), 1L), ny - 1L)
+  tx <- (ev$coorx - grid_x[ix]) / (grid_x[ix + 1L] - grid_x[ix])
+  ty <- (ev$coory - grid_y[iy]) / (grid_y[iy + 1L] - grid_y[iy])
+  kern <- function(gx, gy) {
+    stats::dnorm(gx - ev$coorx, sd = ev$bandwidth) *
+      stats::dnorm(gy - ev$coory, sd = ev$bandwidth)
+  }
+  weight / ev$bg.integral * (
+    (1 - tx) * (1 - ty) * kern(grid_x[ix], grid_y[iy]) +
+      tx * (1 - ty) * kern(grid_x[ix + 1L], grid_y[iy]) +
+      (1 - tx) * ty * kern(grid_x[ix], grid_y[iy + 1L]) +
+      tx * ty * kern(grid_x[ix + 1L], grid_y[iy + 1L])
+  )
 }

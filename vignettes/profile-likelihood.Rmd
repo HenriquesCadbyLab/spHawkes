@@ -1,0 +1,268 @@
+---
+title: "Estimating the branching ratio by leave-one-out profile likelihood"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Estimating the branching ratio by leave-one-out profile likelihood}
+  %\VignetteEncoding{UTF-8}
+  %\VignetteEngine{knitr::rmarkdown}
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>", eval = FALSE)
+```
+
+`fit_semihawkes()` estimates every part of the model, including the branching
+ratio $A$, by the EM algorithm of Zhuang and Mateu (2019). This vignette
+explains why that estimate of $A$ is pulled downwards when the background is a
+kernel smooth of the same events, and describes the alternative in
+`fit_semihawkes_profile()`. That function leaves each event's own kernel out of
+its background and chooses $A$ by profile likelihood. The default fit is
+unchanged; the two-step fit is an option.
+
+## 1. The model and its EM algorithm
+
+Events $(s_i, t_i)$, $i = 1, \dots, n$, are observed in a region $W$ over
+$[0, T]$, ordered in time. The conditional intensity is
+$$
+\lambda(s, t) = \mu_0\, \mu_T(t)\, \mu_w(t)\, \mu_m(t)\, \mu_b(s)
+  + A \sum_{j:\, t_j < t} g(t - t_j)\, h(s - s_j),
+$$
+where $\mu_T$, $\mu_w$ and $\mu_m$ are the trend, weekly and monthly
+components, $\mu_b$ is the spatial background, and $g$ and $h$ are triggering
+densities that each integrate to one. $A$ is then the expected number of direct
+offspring of an event (Hawkes and Oakes, 1974). The log-likelihood is
+$$
+\ell = \sum_{i=1}^n \log \lambda(s_i, t_i) - \int_0^T \!\! \int_W \lambda(s, t)\, ds\, dt .
+$$
+
+Because a Hawkes process is a branching process, its parameters can be
+estimated by treating each event's parent as missing data (Zhuang, Ogata and
+Vere-Jones, 2002; Veen and Schoenberg, 2008). With $\mu(s, t)$ the background
+term, the E-step gives each event's probability of being a background event,
+and each pair's probability of being parent and offspring:
+$$
+\varphi_i = \frac{\mu(s_i, t_i)}{\lambda(s_i, t_i)}, \qquad
+\rho_{ji} = \frac{A\, g(t_i - t_j)\, h(s_i - s_j)}{\lambda(s_i, t_i)}, \quad t_j < t_i .
+$$
+In the M-step the branching ratio is the expected number of triggered events
+divided by the expected number of offspring per unit of $A$,
+$$
+A = \frac{n - \sum_i \varphi_i}{\sum_j \int_{t_j}^{T} \!\! \int_W g(t - t_j)\, h(s - s_j)\, ds\, dt},
+$$
+and the components are re-estimated from the events weighted by these
+probabilities. In particular the spatial background is a weighted kernel
+smooth of the events themselves (Zhuang and Mateu, 2019):
+$$
+\mu_b(s) = \frac{1}{Z} \sum_{j=1}^n \varphi_j \frac{K_{h_j}(s - s_j)}{c_j}, \qquad
+K_h(u) = \frac{1}{2\pi h^2} \exp\!\left(-\frac{\lVert u \rVert^2}{2 h^2}\right),
+$$
+where $h_j$ is event $j$'s adaptive bandwidth, $c_j$ is the share of its kernel
+inside $W$ (`bg_integral()`), and $Z$ scales $\mu_b$ to mean one over the grid
+cells inside $W$.
+
+## 2. The own kernel
+
+At an event's own location the sum defining $\mu_b(s_i)$ includes that event's
+kernel at its peak:
+$$
+\mu_b(s_i) = \underbrace{\frac{1}{Z} \sum_{j \ne i} \varphi_j \frac{K_{h_j}(s_i - s_j)}{c_j}}_{\mu_b^{(-i)}(s_i)}
+ + \underbrace{\frac{\varphi_i}{2\pi h_i^2\, c_i\, Z}}_{\text{own kernel}} .
+$$
+The own kernel raises $\mu_b(s_i)$ at every event, so it raises $\varphi_i$. An
+event is asked whether it is a background event against a background that was
+partly built from that same event, and the answer is biased towards yes.
+Through the M-step, a larger $\sum_i \varphi_i$ gives a smaller $A$. The own
+kernel grows as $1/h_i^2$, so the bias is largest where bandwidths are small.
+In the limit $h_i \to 0$ the background is infinite at every event, every
+$\varphi_i$ tends to one and $A$ tends to zero.
+
+This is the problem met when the bandwidth of a kernel density estimate is
+chosen by maximum likelihood. Evaluated at the data that built it, the
+estimate's likelihood grows without bound as the bandwidth shrinks. The remedy
+is likelihood cross-validation: each observation is scored against the
+estimate built without it (Habbema, Hermans and van den Broek, 1974; Duin,
+1976; Silverman, 1986). In spatial point pattern analysis the same
+leave-one-out evaluation of a kernel intensity at the data points is used to
+choose bandwidths (Baddeley, Rubak and Turner, 2015). For Hawkes processes,
+studies of stochastic declustering have found that the estimated split
+between background and triggered events can be strongly biased (Sornette and
+Utkin, 2009); the own kernel is one source of such a bias when the background
+is a kernel smooth of the events.
+
+## 3. The leave-one-out score
+
+Leaving the own kernel out gives, at each event,
+$$
+\lambda^{(-i)}(s_i, t_i) = \mu_0\, \mu_T(t_i)\, \mu_w(t_i)\, \mu_m(t_i)\, \mu_b^{(-i)}(s_i)
+  + A \sum_{j:\, t_j < t_i} g(t_i - t_j)\, h(s_i - s_j),
+$$
+and the leave-one-out score
+$$
+\ell_{\text{LOO}} = \sum_{i=1}^n \log \lambda^{(-i)}(s_i, t_i) - \int_0^T \!\! \int_W \lambda(s, t)\, ds\, dt .
+$$
+The integral uses the full surface $\mu_b$, which is still the model's
+background. With `leave_own_out = TRUE`, `background_intensity()` returns
+$\mu_b^{(-i)}(s_i)$ at the events, and the E-step uses it to compute
+$\varphi_i$ and $\rho_{ji}$. In the package $\mu_b$ is evaluated by bilinear
+interpolation of its values on the grid, so the own kernel removed is the
+event's own contribution to that interpolation (`background_spatial()` returns
+it as `own_at_events`). To keep every term finite, $\mu_b^{(-i)}(s_i)$ is not
+allowed below $10^{-3}$ times its mean over the events.
+
+$\ell_{\text{LOO}}$ is not the log-likelihood of a single model, because each
+event is scored against a slightly different background. The fit therefore
+reports both: `llik` is the log-likelihood of the fitted model, with the full
+surface, and `llik_loo` is the score.
+
+## 4. Why $A$ is taken out of the EM iteration
+
+The monotone increase of the likelihood at each EM iteration (Dempster, Laird
+and Rubin, 1977) holds for a likelihood. When the E-step uses $\lambda^{(-i)}$,
+the iteration no longer increases a single objective, and with $A$ updated at
+every iteration:
+
+* the update of $A$ stops where the derivative of $\ell_{\text{LOO}}$ in $A$ is
+  zero with the background and kernels held at their current values. That is
+  not where the score is largest once they are re-estimated. In simulations
+  with known $A$, the free fit ended well below the maximum of the profile
+  defined below;
+* the stopping rule on the change in the score can fire while $A$ is still
+  moving, so the reported $A$ depends on the number of iterations.
+
+With $A$ held fixed, these problems do not arise: in the same simulations an
+iteration with $A$ fixed never lowered the score.
+
+## 5. The two-step profile fit
+
+Write $\eta = (\mu_0, \mu_T, \mu_w, \mu_m, \mu_b, g, h)$ for everything except
+$A$. The profile of the score is
+$$
+\ell_P(A) = \max_{\eta}\, \ell_{\text{LOO}}(A, \eta),
+$$
+the standard device for a parameter of interest in the presence of nuisance
+parameters, including infinite-dimensional ones such as the non-parametric
+components here (Murphy and van der Vaart, 2000; Pawitan, 2001).
+`fit_semihawkes_profile()` computes it in two steps.
+
+1. **Profile step.** For each $A$ in `A_grid`, `fit_semihawkes(A_fixed = A,
+   leave_own_out = TRUE)` runs the EM iteration with $A$ held fixed: the E-step
+   uses $\lambda^{(-i)}$, the M-step re-estimates $\eta$, and $\mu_0$ is first
+   set so that the intensity integrates to $n$. The fit stops when
+   $\ell_{\text{LOO}}$ changes by less than `tol`. Its final score estimates
+   $\ell_P(A)$.
+2. **Estimate.** Let $A_k$ be the grid value with the largest score. $\hat A$ is
+   the vertex of the parabola through $(A_{k-1}, \ell_P)$, $(A_k, \ell_P)$ and
+   $(A_{k+1}, \ell_P)$, a single step of successive parabolic interpolation
+   (Brent, 1973), kept between $A_{k-1}$ and $A_{k+1}$. If the largest score is
+   at an end of the grid there is no bracketed maximum: $\hat A$ is that grid
+   value and a warning asks for a wider grid.
+3. **Final fit.** `fit_semihawkes(A_fixed = A_hat, init = )` runs once more
+   with $A = \hat A$, starting from the profile fit at $A_k$, until the score
+   converges. Its components are the estimates reported.
+
+The number of iterations now only decides how well $\eta$ has converged for a
+given $A$; it no longer moves $\hat A$. The cost is one fit for each grid value
+plus one; the profile fits are independent and can run in parallel
+(`n_workers`), and `profile_dir` saves them so that an interrupted run can
+resume.
+
+## 6. Uncertainty and checks
+
+For a true likelihood, the values of $A$ whose profile lies within
+$\chi^2_{1, 0.95}/2 \approx 1.92$ of the maximum form an approximate 95%
+confidence interval (Wilks, 1938). $\ell_{\text{LOO}}$ is not a likelihood, so
+that calibration does not apply: the range `A_within_2` only describes how
+flat the profile is. Standard errors, and any remaining bias, should come from
+a parametric bootstrap (Efron and Tibshirani, 1993): simulate catalogues from
+the final fit, run `fit_semihawkes_profile()` on each with the same settings
+as for the data, and compare the estimates with the value used to simulate.
+
+Leaving the own kernel out removes the largest source of bias, but not all of
+it: the background is still a smooth, and its bandwidths still matter. Because
+the own kernel grows as bandwidths shrink, the effect of `leave_own_out` is
+largest with small bandwidth floors (`bandwidth_args`). Fix the bandwidth rule
+before fitting, use the same rule for the data and every simulated catalogue,
+and report how $\hat A$ changes over a few floors.
+
+## 7. Usage
+
+```{r}
+library(spHawkes)
+pfit <- fit_semihawkes_profile(
+  points    = crimes,
+  region    = crimes_region,
+  date_col  = "date",
+  cell_size = 150,
+  cache_dir = "marks",
+  A_grid    = seq(0.05, 0.8, by = 0.05),
+  n_iter_profile = 30,
+  n_iter_final   = 50,
+  bandwidth_args = list(k = 5, min_dist = 150, min_bandwidth = 250),
+  profile_dir = "profile",    # resumable; keeps memory low
+  n_workers   = 2             # profile fits run two at a time
+)
+pfit                 # the profile table, A_hat and the final fit
+pfit$profile         # score, drop from the best, llik, mu for each A
+plot(pfit$profile$A, pfit$profile$score, type = "b",
+     xlab = "A (held fixed)", ylab = "leave-one-out score")
+abline(v = pfit$A_hat, lty = 2)
+```
+
+The final fit is an ordinary `semihawkes_fit`, so `summary()`, the
+goodness-of-fit diagnostics and the intensity maps apply to it as to any other
+fit. They use the full background surface.
+
+## References
+
+Baddeley, A., Rubak, E. and Turner, R. (2015). *Spatial Point Patterns:
+Methodology and Applications with R*. Chapman and Hall/CRC, Boca Raton.
+
+Brent, R. P. (1973). *Algorithms for Minimization without Derivatives*.
+Prentice-Hall, Englewood Cliffs, NJ.
+
+Dempster, A. P., Laird, N. M. and Rubin, D. B. (1977). Maximum likelihood from
+incomplete data via the EM algorithm. *Journal of the Royal Statistical
+Society Series B*, 39(1), 1-38.
+
+Duin, R. P. W. (1976). On the choice of smoothing parameters for Parzen
+estimators of probability density functions. *IEEE Transactions on
+Computers*, C-25(11), 1175-1179.
+
+Efron, B. and Tibshirani, R. J. (1993). *An Introduction to the Bootstrap*.
+Chapman and Hall, New York.
+
+Habbema, J. D. F., Hermans, J. and van den Broek, K. (1974). A stepwise
+discriminant analysis program using density estimation. In *Compstat 1974:
+Proceedings in Computational Statistics*, pp. 101-110. Physica-Verlag, Vienna.
+
+Hawkes, A. G. and Oakes, D. (1974). A cluster process representation of a
+self-exciting process. *Journal of Applied Probability*, 11(3), 493-503.
+
+Murphy, S. A. and van der Vaart, A. W. (2000). On profile likelihood.
+*Journal of the American Statistical Association*, 95(450), 449-465.
+
+Pawitan, Y. (2001). *In All Likelihood: Statistical Modelling and Inference
+Using Likelihood*. Oxford University Press, Oxford.
+
+Silverman, B. W. (1986). *Density Estimation for Statistics and Data
+Analysis*. Chapman and Hall, London.
+
+Sornette, D. and Utkin, S. (2009). Limits of declustering methods for
+disentangling exogenous from endogenous events in time series with foreshocks,
+main shocks, and aftershocks. *Physical Review E*, 79(6), 061110.
+
+Veen, A. and Schoenberg, F. P. (2008). Estimation of space-time branching
+process models in seismology using an EM-type algorithm. *Journal of the
+American Statistical Association*, 103(482), 614-624.
+
+Wilks, S. S. (1938). The large-sample distribution of the likelihood ratio for
+testing composite hypotheses. *Annals of Mathematical Statistics*, 9(1),
+60-62.
+
+Zhuang, J. and Mateu, J. (2019). A semiparametric spatiotemporal Hawkes-type
+point process model with periodic background for crime data. *Journal of the
+Royal Statistical Society Series A*, 182(3), 919-942.
+
+Zhuang, J., Ogata, Y. and Vere-Jones, D. (2002). Stochastic declustering of
+space-time earthquake occurrences. *Journal of the American Statistical
+Association*, 97(458), 369-380.

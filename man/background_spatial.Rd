@@ -39,6 +39,10 @@ cell centre falls inside \code{events$region}, \code{0} otherwise.}
 \item{fun}{A function \code{fun(x, y)} that bilinearly interpolates
 \code{basevalue} at arbitrary coordinates via
 \code{\link[fields:interp.surface]{fields::interp.surface()}}, returning \code{NA} outside the grid.}
+\item{own_at_events}{Numeric vector, one value per event: the part of
+\code{fun()} at each event's own location that comes from that event's
+own kernel, on the same normalized scale. Used by
+\code{\link[=background_intensity]{background_intensity()}} with \code{leave_own_out = TRUE}.}
 }
 }
 \description{
