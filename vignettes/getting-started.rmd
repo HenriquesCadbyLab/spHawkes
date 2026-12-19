@@ -136,8 +136,8 @@ fitting:
 - [`add_adaptive_bandwidth()`] assigns a spatial bandwidth to each
   event using a k-nearest-neighbour rule.
 
-- [`add_bg_integral()`] uses Monte Carlo integration to estimate the
-  part of each background kernel that lies within the study region. This
+- [`add_bg_integral()`] computes the part of each background kernel that
+  lies within the study region, on a fine pixel grid of the region. This
   corrects for kernel mass that would otherwise fall outside the region.
 
 ```{r bandwidth-integral}
@@ -148,7 +148,7 @@ ev <- add_adaptive_bandwidth(
   min_bandwidth = 300
 )
 
-ev <- add_bg_integral(ev, n_mc = 500, seed = 1)
+ev <- add_bg_integral(ev)
 
 head(ev$events[, c(
   "coorx",

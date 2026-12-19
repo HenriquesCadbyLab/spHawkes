@@ -11,8 +11,8 @@ add_bg_integral(x, ...)
 \item{x}{A \code{semihawkes_events} object with a \code{bandwidth} column already
 added.}
 
-\item{...}{Passed on to \code{\link[=bg_integral]{bg_integral()}} (\code{n_mc}, \code{cap}, \code{seed},
-\code{restore_rng}).}
+\item{...}{Passed on to \code{\link[=bg_integral]{bg_integral()}} (\code{method}, \code{eps}, \code{n_mc}, \code{cap},
+\code{seed}, \code{restore_rng}).}
 }
 \value{
 \code{x}, with a \code{bg.integral} column added to \code{x$events}.
@@ -25,6 +25,6 @@ any event that falls outside \code{x$region} after re-checking containment.
 \examples{
 ev <- prepare_events(sim_events, sim_region, date_col = "date")
 ev <- add_adaptive_bandwidth(ev, k = 5, min_dist = 150, min_bandwidth = 300)
-ev <- add_bg_integral(ev, n_mc = 500, seed = 1)
+ev <- add_bg_integral(ev)
 summary(ev$events$bg.integral)
 }

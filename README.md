@@ -290,7 +290,7 @@ print(ev)   # counts kept/dropped, study period, CRS
 summary(ev)
 
 ev <- add_adaptive_bandwidth(ev, k = 5, min_dist = 150, min_bandwidth = 250)
-ev <- add_bg_integral(ev, n_mc = 3000)
+ev <- add_bg_integral(ev)
 
 trend   <- temporal_base_trend(ev)
 weekly  <- temporal_base_weekly(ev)
