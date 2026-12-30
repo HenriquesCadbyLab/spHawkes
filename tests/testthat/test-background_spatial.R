@@ -61,6 +61,66 @@ test_that("background_spatial matches a brute-force per-event loop", {
   expect_equal(sb$basevalue, brute, tolerance = 1e-8)
 })
 
+test_that("background_spatial's at_events is the exact kernel sum at the events", {
+  ev <- make_ready_events(n = 25)
+  resp_weight <- stats::runif(nrow(ev$events), 0.3, 1)
+  sb <- background_spatial(ev, cell_size = 150, resp_weight = resp_weight,
+                           chunk_size = 4)
+  e <- ev$events
+  area <- as.numeric(sf::st_area(ev$region))
+
+  brute <- vapply(seq_len(nrow(e)), function(i) {
+    sum(resp_weight * stats::dnorm(e$coorx[i], e$coorx, e$bandwidth) *
+          stats::dnorm(e$coory[i], e$coory, e$bandwidth) / e$bg.integral)
+  }, numeric(1)) * area / sum(resp_weight)
+
+  expect_equal(sb$at_events, brute, tolerance = 1e-10)
+  expect_equal(sb$event_xy, cbind(e$coorx, e$coory), ignore_attr = TRUE)
+})
+
+test_that("at_events has mean 1 over the region", {
+  ev <- make_ready_events(n = 40)
+  ev <- add_bg_integral(ev, method = "grid")
+  w <- stats::runif(nrow(ev$events), 0.2, 1)
+  sb <- background_spatial(ev, cell_size = 200, resp_weight = w)
+
+  # Integrate the exact sum, scaled as at_events, over a fine pixel mask
+  mask <- spatstat.geom::as.mask(spatstat.geom::as.owin(ev$region), eps = 5)
+  px <- spatstat.geom::rasterx.mask(mask)[mask$m]
+  py <- spatstat.geom::rastery.mask(mask)[mask$m]
+  vals <- spHawkes:::.bg_kernel_sum(px, py, ev$events, w) *
+    as.numeric(sf::st_area(ev$region)) / sum(w)
+  expect_equal(mean(vals), 1, tolerance = 1e-2)
+})
+
+test_that("interpolating the grid converges to at_events as the cells shrink", {
+  ev <- make_ready_events(n = 30)
+  coarse <- background_spatial(ev, cell_size = 100)
+  fine   <- background_spatial(ev, cell_size = 5)
+  e <- ev$events
+  err <- function(sb) max(abs(sb$fun(e$coorx, e$coory) / sb$at_events - 1))
+  expect_lt(err(fine), err(coarse))
+  expect_lt(err(fine), 0.01)
+})
+
+test_that("background_intensity uses at_events, or the grid for other events", {
+  ev <- make_ready_events(n = 50)
+  wb <- temporal_base_weekly(ev)
+  mb <- temporal_base_monthly(ev)
+  tb <- temporal_base_trend(ev)
+  sb <- background_spatial(ev, cell_size = 120)
+
+  bi <- background_intensity(ev, trend = tb, weekly = wb, monthly = mb, spatial = sb)
+  expect_identical(bi$mub_events, sb$at_events)
+
+  sb_other <- sb
+  sb_other$event_xy[1, 1] <- sb_other$event_xy[1, 1] + 1
+  bi_other <- background_intensity(ev, trend = tb, weekly = wb, monthly = mb,
+                                   spatial = sb_other)
+  expect_equal(bi_other$mub_events,
+               as.numeric(sb$fun(ev$events$coorx, ev$events$coory)))
+})
+
 test_that("background_spatial's fun bilinearly interpolates and is NA outside the grid", {
   ev <- make_ready_events()
   sb <- background_spatial(ev, cell_size = 100)

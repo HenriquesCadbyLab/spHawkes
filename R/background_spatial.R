@@ -7,6 +7,9 @@
 #' [add_bg_integral()]) evaluated at every grid cell, then mean-normalizing
 #' over the cells that fall inside `region`.
 #'
+#' The background at each event (`at_events`) is calculated directly at the
+#' event's location, not interpolated from the grid.
+#'
 #' As with [temporal_base_weekly()], [temporal_base_monthly()] and
 #' [temporal_base_trend()], `resp_weight = NULL` reproduces the EM
 #' initial-guess step (every event contributes with weight 1), and supplying
@@ -41,6 +44,9 @@
 #'     \item{fun}{A function `fun(x, y)` that bilinearly interpolates
 #'       `basevalue` at arbitrary coordinates via
 #'       [fields::interp.surface()], returning `NA` outside the grid.}
+#'     \item{at_events}{The background at each event, with the same scale as
+#'       `basevalue`.}
+#'     \item{event_xy}{The coordinates of those events.}
 #'   }
 #'
 #' @references Zhuang, J. and Mateu, J. (2019). A semiparametric
@@ -129,6 +135,15 @@ background_spatial <- function(events, cell_size, resp_weight = NULL,
   basevalue <- matrix(basevalue, nrow = nx, ncol = ny)
   basevalue <- basevalue / mean(basevalue[marks > 0])
 
+  ## --- 4. The same sum, directly at each event ---------------------------
+  ## `area / sum(weight)` gives it mean 1 over the region, like the grid.
+  area <- as.numeric(sf::st_area(events$region))
+  if (!(sum(weight) > 0)) {
+    stop("`resp_weight` must have a positive sum.", call. = FALSE)
+  }
+  at_events <- .bg_kernel_sum(ev$coorx, ev$coory, ev, weight, chunk_size) *
+    area / sum(weight)
+
   fun <- (function(grid_x, grid_y, basevalue) {
     function(x, y) {
       fields::interp.surface(
@@ -139,9 +154,37 @@ background_spatial <- function(events, cell_size, resp_weight = NULL,
   })(grid_x, grid_y, basevalue)
 
   out <- list(x = grid_x, y = grid_y, basevalue = basevalue, marks = marks,
-              cell_size = cell_size, fun = fun)
+              cell_size = cell_size, fun = fun, at_events = at_events,
+              event_xy = cbind(ev$coorx, ev$coory))
   class(out) <- "semihawkes_spatial_base"
   out
+}
+
+# Weighted sum of the events' edge-corrected kernels at the points (x, y),
+# in chunks of events to limit memory.
+.bg_kernel_sum <- function(x, y, ev, weight, chunk_size = 200) {
+  out <- numeric(length(x))
+  n <- nrow(ev)
+  for (start in seq(1, n, by = chunk_size)) {
+    ix <- start:min(start + chunk_size - 1, n)
+    bw <- rep(ev$bandwidth[ix], each = length(x))
+    dens <- stats::dnorm(outer(x, ev$coorx[ix], "-"), sd = bw) *
+      stats::dnorm(outer(y, ev$coory[ix], "-"), sd = bw)
+    out <- out + as.vector(dens %*% (weight[ix] / ev$bg.integral[ix]))
+  }
+  out
+}
+
+# Spatial background at the events. If `spatial` was built from other events,
+# the grid is interpolated instead.
+.mub_at_events <- function(spatial, ev) {
+  xy <- cbind(ev$coorx, ev$coory)
+  if (!is.null(spatial$at_events) && identical(dim(spatial$event_xy), dim(xy)) &&
+      isTRUE(all.equal(spatial$event_xy, xy, check.attributes = FALSE,
+                       tolerance = 0))) {
+    return(spatial$at_events)
+  }
+  spatial$fun(ev$coorx, ev$coory)
 }
 
 #' @export
@@ -151,6 +194,9 @@ print.semihawkes_spatial_base <- function(x, ...) {
               length(x$x), length(x$y), format(x$cell_size), sum(x$marks > 0)))
   cat(sprintf("  basevalue: mean-normalized over in-region cells (mean = %.4f)\n",
               mean(x$basevalue[x$marks > 0])))
+  if (!is.null(x$at_events)) {
+    cat(sprintf("  at_events: values at %d events\n", length(x$at_events)))
+  }
   invisible(x)
 }
 
@@ -170,7 +216,8 @@ print.semihawkes_spatial_base <- function(x, ...) {
 #'
 #' @return A list with elements:
 #'   \describe{
-#'     \item{mub_events}{Spatial background value at each event's location.}
+#'     \item{mub_events}{Spatial background at each event (`spatial$at_events`).
+#'       If `spatial` was built from other events, the grid is interpolated.}
 #'     \item{bg_at_events}{`trend * weekly * monthly * mub_events` at each
 #'       event -- the background intensity shape at the observed events,
 #'       i.e. \eqn{\mu(s_i,t_i)/\mu_0}.}
@@ -221,7 +268,7 @@ background_intensity <- function(events, trend, weekly, monthly, spatial) {
   marks_events <- .calendar_marks(ev$days, events$start_date)
   marks_grid   <- .calendar_marks(events$time.marks, events$start_date)
 
-  mub_events <- spatial$fun(ev$coorx, ev$coory)
+  mub_events <- .mub_at_events(spatial, ev)
   if (anyNA(mub_events)) {
     stop(sum(is.na(mub_events)), " of ", length(mub_events), " events fall ",
          "outside the spatial background grid, so their background intensity ",

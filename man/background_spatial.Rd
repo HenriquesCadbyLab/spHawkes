@@ -39,6 +39,9 @@ cell centre falls inside \code{events$region}, \code{0} otherwise.}
 \item{fun}{A function \code{fun(x, y)} that bilinearly interpolates
 \code{basevalue} at arbitrary coordinates via
 \code{\link[fields:interp.surface]{fields::interp.surface()}}, returning \code{NA} outside the grid.}
+\item{at_events}{The background at each event, with the same scale as
+\code{basevalue}.}
+\item{event_xy}{The coordinates of those events.}
 }
 }
 \description{
@@ -50,6 +53,9 @@ edge-correction \code{bg.integral}, see \code{\link[=add_adaptive_bandwidth]{add
 over the cells that fall inside \code{region}.
 }
 \details{
+The background at each event (\code{at_events}) is calculated directly at the
+event's location, not interpolated from the grid.
+
 As with \code{\link[=temporal_base_weekly]{temporal_base_weekly()}}, \code{\link[=temporal_base_monthly]{temporal_base_monthly()}} and
 \code{\link[=temporal_base_trend]{temporal_base_trend()}}, \code{resp_weight = NULL} reproduces the EM
 initial-guess step (every event contributes with weight 1), and supplying

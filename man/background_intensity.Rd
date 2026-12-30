@@ -20,7 +20,8 @@ background_intensity(events, trend, weekly, monthly, spatial)
 \value{
 A list with elements:
 \describe{
-\item{mub_events}{Spatial background value at each event's location.}
+\item{mub_events}{Spatial background at each event (\code{spatial$at_events}).
+If \code{spatial} was built from other events, the grid is interpolated.}
 \item{bg_at_events}{\code{trend * weekly * monthly * mub_events} at each
 event -- the background intensity shape at the observed events,
 i.e. \eqn{\mu(s_i,t_i)/\mu_0}.}
