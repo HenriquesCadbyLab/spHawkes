@@ -77,7 +77,7 @@ background_to_grid_sf <- function(background, region) {
 #' ev <- prepare_events(sim_events, sim_region, date_col = "date",
 #'                      end_date = "2022-01-01")
 #' ev <- add_adaptive_bandwidth(ev, k = 5, min_dist = 150, min_bandwidth = 300)
-#' ev <- add_bg_integral(ev, n_mc = 500, seed = 1)
+#' ev <- add_bg_integral(ev)
 #' bg <- background_spatial(ev, cell_size = 1000)
 #' cells <- crop_background_spatial(bg, ev$region)
 #' head(cells)

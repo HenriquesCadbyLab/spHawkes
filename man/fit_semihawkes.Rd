@@ -17,6 +17,7 @@ fit_semihawkes(
   trigger_window_days = 90,
   trigger_window_dist = NULL,
   trigger_spatial_args = list(),
+  bg_integral_args = list(),
   n_iter = 50,
   tol = 0.001,
   tol_A = 0.001,
@@ -64,6 +65,13 @@ kernel is estimated on (e.g. \code{list(x_range = 1500, x_step = 100)}). The
 default grid reaches 1000 linear units from each event. Default
 \code{list()} (the function's own defaults).}
 
+\item{bg_integral_args}{A named list of extra arguments passed to
+\code{\link[=bg_integral]{bg_integral()}} (through \code{\link[=add_bg_integral]{add_bg_integral()}}) for the edge correction of
+the spatial background, e.g. \code{list(eps = 10)} for a finer pixel grid, or
+\code{list(method = "mc")} for the Monte Carlo estimate of earlier versions.
+Default \code{list()}: the deterministic grid integral with its default
+pixel size.}
+
 \item{n_iter}{Maximum number of EM iterations (the original \code{maxit});
 default \code{50}.}
 
@@ -73,10 +81,12 @@ original \code{tolA}); default \code{0.001}.}
 \item{tol_A}{Stop early if \code{A} drops below this (the original's
 \code{A < 0.001} stopping rule); default \code{0.001}.}
 
-\item{seed}{Optional integer seed for the Monte Carlo edge-correction
-integral computed by \code{\link[=add_bg_integral]{add_bg_integral()}}. That integral is stochastic, so
-two runs with the same data differ slightly unless a seed is fixed here
-(or \code{set.seed()} is called beforehand). Default \code{NULL} (unseeded).}
+\item{seed}{Optional integer seed, used only with
+\code{bg_integral_args = list(method = "mc")}: the Monte Carlo edge-correction
+integral is then stochastic, and two runs with the same data differ
+unless a seed is fixed here (or \code{set.seed()} is called beforehand). The
+default grid integral uses no random numbers, so the fit is the same
+whatever the seed. Default \code{NULL}.}
 
 \item{nprocs}{Parallel workers for \code{trigger_spatial_marks()} and
 \code{trigger_evaluate()}, the slowest steps of a fit: a whole number (the

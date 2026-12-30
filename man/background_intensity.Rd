@@ -44,7 +44,7 @@ over the study grid.
 ev <- prepare_events(sim_events, sim_region, date_col = "date",
                      end_date = "2022-01-01")
 ev <- add_adaptive_bandwidth(ev, k = 5, min_dist = 150, min_bandwidth = 300)
-ev <- add_bg_integral(ev, n_mc = 500, seed = 1)
+ev <- add_bg_integral(ev)
 bgint <- background_intensity(
   ev,
   trend   = temporal_base_trend(ev),

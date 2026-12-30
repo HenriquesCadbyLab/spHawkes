@@ -12,7 +12,7 @@ ready_events <- function(n = 60, seed = 7) {
   ev <- prepare_events(synth$points, synth$region, date_col = "event_date",
                        start_date = "2020-01-01")
   ev <- add_adaptive_bandwidth(ev, k = 3, min_dist = 10, min_bandwidth = 50)
-  add_bg_integral(ev, n_mc = 500, seed = 1)
+  add_bg_integral(ev)
 }
 
 test_that(".cover_seq always reaches its endpoint", {
@@ -85,7 +85,7 @@ test_that("background_intensity rejects a grid that does not cover the events", 
                              start_date = "2020-01-01")
   ev_small <- add_adaptive_bandwidth(ev_small, k = 3, min_dist = 10,
                                      min_bandwidth = 50)
-  ev_small <- add_bg_integral(ev_small, n_mc = 500, seed = 1)
+  ev_small <- add_bg_integral(ev_small)
   sb_small <- background_spatial(ev_small, cell_size = 100)
 
   expect_error(
