@@ -257,7 +257,12 @@ fit <- fit_semihawkes(
   start_date = "2014-01-01",          # optional; defaults to earliest event date
   end_date   = "2025-01-01",          # optional; defaults to latest event date + 1
   crs        = 32717,                 # optional; defaults to the region's CRS
-  bandwidth_args = list(k = 5, min_dist = 150),
+  bandwidth_args = list(              # optional; any left out keep their defaults
+    min_bandwidth    = 250,           #   spatial background: the minimum (metres)
+    trend            = 150,           #   long-term trend (days)
+    trigger_temporal = 5,             #   temporal triggering (days)
+    trigger_spatial  = 250            #   spatial triggering (metres)
+  ),
   n_iter = 50,
   tol    = 0.001,
   tol_A  = 0.001,

@@ -311,6 +311,37 @@ example.
 For a real dataset, these plots remain useful, but they are estimates
 rather than comparisons against known truth.
 
+### Choosing the bandwidths
+
+Each function is smoothed with its own bandwidth. A small one keeps more
+detail, and a large one gives a smoother function. All of them are set
+in `bandwidth_args`, and any left out keep their defaults:
+
+```{r bandwidths-example, eval = FALSE}
+bandwidth_args = list(
+  min_bandwidth    = 400,  # spatial background: the minimum (metres)
+  trend            = 150,  # long-term trend (days)
+  weekly           = 1,    # day of the week (days)
+  monthly          = 1,    # month of the year (months)
+  trigger_temporal = 5,    # temporal triggering (days)
+  trigger_spatial  = 100   # spatial triggering (metres)
+)
+```
+
+The spatial background has a different bandwidth for each event, so
+`min_bandwidth` is only the smallest value allowed.
+
+The bandwidths should not be chosen only by the log-likelihood. With a
+very small one, the spatial background concentrates around the observed
+events and the log-likelihood increases, even if the function is no
+longer meaningful. Harte (2013) shows this for earthquakes, and also
+that the smoothing of the background changes the estimates of the
+triggering.
+
+We recommend choosing values that make sense for the data, fitting the
+model with several of them, and always reporting the bandwidths used and
+how much `A` and the fitted functions change.
+
 ## Step 5: summarise the fit
 
 `summary()` collects key results into an object of class
@@ -461,7 +492,8 @@ attention to scale, assumptions, and computation.
   off genuine triggering. Refitting with two or three reaches shows how
   sensitive \(A\) is to the choice.
 
-- **`bandwidth_args`** sets the bandwidths of the background and triggering functions.
+- **`bandwidth_args`** sets the bandwidths of the background and
+  triggering functions; see *Choosing the bandwidths*, above.
   In particular, choose `k` and `min_bandwidth` relative to event
   density and the amount of spatial detail that can be estimated
   reliably.
@@ -488,7 +520,11 @@ fit <- fit_semihawkes(
 
 ## References
 
+Harte, D. S. (2013). Bias in fitting the ETAS model: a case study based
+on New Zealand seismicity. *Geophysical Journal International*, 192(1),
+390-412. <https://doi.org/10.1093/gji/ggs026>
+
 Zhuang, J. and Mateu, J. (2019). A semiparametric spatiotemporal
 Hawkes-type point process model with periodic background for crime data.
 *Journal of the Royal Statistical Society: Series A (Statistics in
-Society)*, 182(3), 919-942. \doi{10.1111/rssa.12429}
+Society)*, 182(3), 919-942. <https://doi.org/10.1111/rssa.12429>
