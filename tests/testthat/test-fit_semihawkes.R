@@ -376,3 +376,33 @@ test_that("fit_semihawkes's edge correction is deterministic by default and foll
     "bg_integral_args"
   )
 })
+
+test_that("bandwidth_args sets the bandwidths of every function", {
+  defaults <- spHawkes:::.default_bandwidths
+  split <- spHawkes:::.split_bandwidth_args(list(
+    min_bandwidth = 400, trigger_temporal = 2, trigger_spatial = 100
+  ))
+  expect_equal(split$spatial, list(min_bandwidth = 400))
+  expect_equal(split$other[c("trigger_temporal", "trigger_spatial")],
+               list(trigger_temporal = 2, trigger_spatial = 100))
+  expect_equal(split$other$trend, defaults$trend)
+  expect_equal(spHawkes:::.split_bandwidth_args(list())$other, defaults)
+  expect_error(spHawkes:::.split_bandwidth_args(list(trigger = 2)), "names from")
+  expect_error(spHawkes:::.split_bandwidth_args(list(2)), "names from")
+  expect_error(spHawkes:::.split_bandwidth_args(list(trigger_temporal = -1)), "positive")
+
+  d <- make_city_scale_data(n = 150, seed = 1)
+  fit_with <- function(...) {
+    run_fit_safe(d, tol = -1, tol_A = -1, n_iter = 1, seed = 1,
+                 bandwidth_args = c(default_bandwidth_args, list(...)))
+  }
+  fit_def  <- fit_with()
+  fit_same <- do.call(fit_with, defaults)
+  fit_new  <- fit_with(trigger_temporal = 2, trigger_spatial = 600)
+  expect_equal(fit_def$bandwidths, defaults)
+  expect_equal(fit_same$A, fit_def$A)
+  expect_equal(fit_new$bandwidths$trigger_spatial, 600)
+  expect_equal(fit_new$events$events$bandwidth, fit_def$events$events$bandwidth)
+  expect_false(isTRUE(all.equal(fit_new$spatial_trigger$basevalue,
+                                fit_def$spatial_trigger$basevalue)))
+})

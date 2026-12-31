@@ -32,6 +32,10 @@
 #'   evaluating the same quantities again at the start of this step; the
 #'   result is the same. `NULL` (the default) evaluates them here. Values
 #'   computed for any other inputs give wrong results.
+#' @param bandwidths Named list of the bandwidths `trend`, `weekly`,
+#'   `monthly`, `trigger_temporal` and `trigger_spatial`; see
+#'   `bandwidth_args` in [fit_semihawkes()]. `NULL` (the default) uses the
+#'   default bandwidths.
 #' @param marks Optional: the spatial marks in `cache_dir`, already read into
 #'   a list with one logical matrix per event, as [fit_semihawkes()] does once
 #'   per fit. Passed to [trigger_edge_correction()]; `NULL` (the default)
@@ -74,7 +78,9 @@
 em_step <- function(events, background, trend, weekly, monthly,
                     temporal_trigger, spatial_trigger, mu, A,
                     pairs, cache_dir, cell_size, nprocs = 1, exclude_self = TRUE,
-                    bgint = NULL, trig = NULL, marks = NULL) {
+                    bgint = NULL, trig = NULL, marks = NULL,
+                    bandwidths = NULL) {
+  bandwidths <- .check_bandwidths(bandwidths)
 
   ev <- events$events
 
@@ -107,9 +113,12 @@ em_step <- function(events, background, trend, weekly, monthly,
   weM <- monthly$fun(bgint$marks_events$month) * mub_events / lambda_at_events
 
   ## --- 2. M-step (non-parametric part): re-estimate temporal components --
-  weekly_new  <- temporal_base_weekly(events,  resp_weight = weW)
-  monthly_new <- temporal_base_monthly(events, resp_weight = weM)
-  trend_new   <- temporal_base_trend(events,   resp_weight = weT)
+  weekly_new  <- temporal_base_weekly(events,  resp_weight = weW,
+                                      bandwidth = bandwidths$weekly)
+  monthly_new <- temporal_base_monthly(events, resp_weight = weM,
+                                       bandwidth = bandwidths$monthly)
+  trend_new   <- temporal_base_trend(events,   resp_weight = weT,
+                                     bandwidth = bandwidths$trend)
 
   ## --- 3. M-step: re-estimate spatial background surface -----------------
   background_new <- background_spatial(events, cell_size = cell_size,
@@ -126,10 +135,13 @@ em_step <- function(events, background, trend, weekly, monthly,
                                        temporal_trigger, spatial_trigger)
 
   temporal_trigger_new <- trigger_reestimate_temporal(
-    events, pairs, pair_weights, edge_correction, temporal_trigger
+    events, pairs, pair_weights, edge_correction, temporal_trigger,
+    bandwidth = bandwidths$trigger_temporal
   )
   spatial_trigger_new <- trigger_reestimate_spatial(
-    events, pairs, pair_weights, edge_correction, spatial_trigger
+    events, pairs, pair_weights, edge_correction, spatial_trigger,
+    x_bandwidth = bandwidths$trigger_spatial,
+    y_bandwidth = bandwidths$trigger_spatial
   )
 
   ## --- 6. Refresh trigger evaluation with the new kernels -----------------

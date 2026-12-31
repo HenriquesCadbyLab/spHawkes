@@ -461,7 +461,7 @@ attention to scale, assumptions, and computation.
   off genuine triggering. Refitting with two or three reaches shows how
   sensitive \(A\) is to the choice.
 
-- **`bandwidth_args`** controls smoothing of the spatial background.
+- **`bandwidth_args`** sets the bandwidths of the background and triggering functions.
   In particular, choose `k` and `min_bandwidth` relative to event
   density and the amount of spatial detail that can be estimated
   reliably.

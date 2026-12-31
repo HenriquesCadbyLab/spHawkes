@@ -22,7 +22,8 @@ em_step(
   exclude_self = TRUE,
   bgint = NULL,
   trig = NULL,
-  marks = NULL
+  marks = NULL,
+  bandwidths = NULL
 )
 }
 \arguments{
@@ -71,6 +72,11 @@ computed for any other inputs give wrong results.}
 a list with one logical matrix per event, as \code{\link[=fit_semihawkes]{fit_semihawkes()}} does once
 per fit. Passed to \code{\link[=trigger_edge_correction]{trigger_edge_correction()}}; \code{NULL} (the default)
 reads them from \code{cache_dir} at this step.}
+
+\item{bandwidths}{Named list of the bandwidths \code{trend}, \code{weekly},
+\code{monthly}, \code{trigger_temporal} and \code{trigger_spatial}; see
+\code{bandwidth_args} in \code{\link[=fit_semihawkes]{fit_semihawkes()}}. \code{NULL} (the default) uses the
+default bandwidths.}
 }
 \value{
 A list of class \code{"semihawkes_em_step"} with the updated

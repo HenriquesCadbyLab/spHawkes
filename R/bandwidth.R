@@ -93,3 +93,43 @@ add_adaptive_bandwidth <- function(x, ...) {
   x$events$bandwidth <- adaptive_bandwidth(x$events$coorx, x$events$coory, ...)
   x
 }
+
+# Default bandwidths: trend and weekly (days), monthly (months),
+# trigger_temporal (days) and trigger_spatial (CRS units).
+.default_bandwidths <- list(trend = 150, weekly = 1, monthly = 1,
+                            trigger_temporal = 5, trigger_spatial = 250)
+
+# Check these bandwidths and fill in the defaults of those left out.
+.check_bandwidths <- function(bandwidths) {
+  bandwidths <- as.list(bandwidths)
+  .check_bandwidth_names(bandwidths, names(.default_bandwidths))
+  ok <- vapply(bandwidths, function(v) is.numeric(v) && length(v) == 1L &&
+                 is.finite(v) && v > 0, logical(1))
+  if (!all(ok)) {
+    stop("Each bandwidth must be a single positive number.", call. = FALSE)
+  }
+  out <- .default_bandwidths
+  out[names(bandwidths)] <- bandwidths
+  out
+}
+
+# Separate `bandwidth_args` into the arguments of adaptive_bandwidth(), for the
+# spatial background, and the bandwidths of the other functions.
+.split_bandwidth_args <- function(bandwidth_args) {
+  if (!is.list(bandwidth_args)) {
+    stop("`bandwidth_args` must be a named list.", call. = FALSE)
+  }
+  spatial <- c("k", "min_dist", "min_bandwidth", "k_search")
+  .check_bandwidth_names(bandwidth_args, c(spatial, names(.default_bandwidths)))
+  is_spatial <- names(bandwidth_args) %in% spatial
+  list(spatial = bandwidth_args[is_spatial],
+       other = .check_bandwidths(bandwidth_args[!is_spatial]))
+}
+
+.check_bandwidth_names <- function(x, valid) {
+  if (length(x) == 0L) return(invisible())
+  if (is.null(names(x)) || !all(names(x) %in% valid) || anyDuplicated(names(x))) {
+    stop("Bandwidths must be named, each at most once, with names from ",
+         paste0('"', valid, '"', collapse = ", "), ".", call. = FALSE)
+  }
+}

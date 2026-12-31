@@ -17,8 +17,17 @@
 #' @param start_date,end_date,crs Passed to `prepare_events()`. The modelled
 #'   study period always ends the day after the last event, whatever
 #'   `end_date` is; see `prepare_events()`.
-#' @param bandwidth_args A named list of extra arguments passed to
-#'   `add_adaptive_bandwidth()` (e.g. `list(k = 5, min_dist = 150)`).
+#' @param bandwidth_args A named list with the bandwidths to change, e.g.
+#'   `list(min_bandwidth = 400, trigger_spatial = 100)`. Any left out keep
+#'   their defaults.
+#'   \itemize{
+#'     \item Spatial background: `k`, `min_dist`, `min_bandwidth` and
+#'       `k_search`; see [add_adaptive_bandwidth()].
+#'     \item Temporal background: `trend` (default 150 days), `weekly`
+#'       (1 day) and `monthly` (1 month).
+#'     \item Triggering: `trigger_temporal`, for \eqn{g} (default 5 days),
+#'       and `trigger_spatial`, for \eqn{h} (default 250, in CRS units).
+#'   }
 #' @param trigger_window_days,trigger_window_dist Passed to
 #'   `trigger_pairs()`. `trigger_window_days` defaults to `90`.
 #'   `trigger_window_dist` defaults to `NULL`, which uses the reach of the
@@ -90,6 +99,8 @@
 #'       with a ready-to-use `$fun` evaluator.}
 #'     \item{mu, A, llik, lambda_at_all, lambda_at_events, bgprobs}{The
 #'       final iteration's scalar/vector estimates.}
+#'     \item{bandwidths}{The bandwidths used for `trend`, `weekly`,
+#'       `monthly`, `trigger_temporal` and `trigger_spatial`.}
 #'     \item{n_iter}{Number of EM iterations actually run.}
 #'     \item{stop_reason}{`"A_below_tol_A"`, `"llik_converged"`, or
 #'       `"max_iter"`.}
@@ -151,11 +162,13 @@ fit_semihawkes <- function(points, region, date_col, cell_size, cache_dir,
 
   .check_flag(restore_rng, "restore_rng")
   .check_nprocs(nprocs)
+  bandwidth_args <- .split_bandwidth_args(bandwidth_args)
+  bandwidths <- bandwidth_args$other
 
   ## --- Part 1: data preparation (unchanged from the earlier port) --------
   events <- prepare_events(points, region, date_col,
                            start_date = start_date, end_date = end_date, crs = crs)
-  events <- do.call(add_adaptive_bandwidth, c(list(x = events), bandwidth_args))
+  events <- do.call(add_adaptive_bandwidth, c(list(x = events), bandwidth_args$spatial))
   if (!is.list(bg_integral_args)) {
     stop("`bg_integral_args` must be a list.", call. = FALSE)
   }
@@ -172,9 +185,9 @@ fit_semihawkes <- function(points, region, date_col, cell_size, cache_dir,
   ## --- Loop 0: initial parametric/non-parametric guesses ------------------
   if (isTRUE(verbose)) message("Loop 0: initial guesses")
 
-  trend   <- temporal_base_trend(events)
-  weekly  <- temporal_base_weekly(events)
-  monthly <- temporal_base_monthly(events)
+  trend   <- temporal_base_trend(events, bandwidth = bandwidths$trend)
+  weekly  <- temporal_base_weekly(events, bandwidth = bandwidths$weekly)
+  monthly <- temporal_base_monthly(events, bandwidth = bandwidths$monthly)
   background <- background_spatial(events, cell_size = cell_size)
 
   temporal_trigger <- trigger_temporal_init()
@@ -296,7 +309,8 @@ fit_semihawkes <- function(points, region, date_col, cell_size, cache_dir,
                     temporal_trigger, spatial_trigger, mu, A,
                     pairs = pairs, cache_dir = cache_dir,
                     cell_size = cell_size, exclude_self = exclude_self,
-                    nprocs = nprocs, bgint = bgint, trig = trig, marks = marks)
+                    nprocs = nprocs, bgint = bgint, trig = trig, marks = marks,
+                    bandwidths = bandwidths)
 
     mu <- step$mu; A <- step$A; llik <- step$llik
     lambda_at_all <- step$lambda_at_all
@@ -343,6 +357,7 @@ fit_semihawkes <- function(points, region, date_col, cell_size, cache_dir,
     temporal_trigger = temporal_trigger, spatial_trigger = spatial_trigger,
     mu = mu, A = A, llik = llik, lambda_at_all = lambda_at_all,
     lambda_at_events = lambda_at_events, bgprobs = bgprobs,
+    bandwidths = bandwidths,
     n_iter = n_iter_run, stop_reason = stop_reason
   )
   class(out) <- "semihawkes_fit"

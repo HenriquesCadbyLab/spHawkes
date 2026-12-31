@@ -46,8 +46,17 @@ cache (required, no default -- see \code{trigger_spatial_marks()}).}
 study period always ends the day after the last event, whatever
 \code{end_date} is; see \code{prepare_events()}.}
 
-\item{bandwidth_args}{A named list of extra arguments passed to
-\code{add_adaptive_bandwidth()} (e.g. \code{list(k = 5, min_dist = 150)}).}
+\item{bandwidth_args}{A named list with the bandwidths to change, e.g.
+\code{list(min_bandwidth = 400, trigger_spatial = 100)}. Any left out keep
+their defaults.
+\itemize{
+\item Spatial background: \code{k}, \code{min_dist}, \code{min_bandwidth} and
+\code{k_search}; see \code{\link[=add_adaptive_bandwidth]{add_adaptive_bandwidth()}}.
+\item Temporal background: \code{trend} (default 150 days), \code{weekly}
+(1 day) and \code{monthly} (1 month).
+\item Triggering: \code{trigger_temporal}, for \eqn{g} (default 5 days),
+and \code{trigger_spatial}, for \eqn{h} (default 250, in CRS units).
+}}
 
 \item{trigger_window_days, trigger_window_dist}{Passed to
 \code{trigger_pairs()}. \code{trigger_window_days} defaults to \code{90}.
@@ -132,6 +141,8 @@ spatial_trigger}{The final iteration's fitted components, each
 with a ready-to-use \verb{$fun} evaluator.}
 \item{mu, A, llik, lambda_at_all, lambda_at_events, bgprobs}{The
 final iteration's scalar/vector estimates.}
+\item{bandwidths}{The bandwidths used for \code{trend}, \code{weekly},
+\code{monthly}, \code{trigger_temporal} and \code{trigger_spatial}.}
 \item{n_iter}{Number of EM iterations actually run.}
 \item{stop_reason}{\code{"A_below_tol_A"}, \code{"llik_converged"}, or
 \code{"max_iter"}.}
